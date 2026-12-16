@@ -1,0 +1,23 @@
+{
+  "contract": 2,
+  "identity": {
+    "name": "@absolutejs/quickbooks",
+    "category": "integrations",
+    "tagline": "Connect to QuickBooks Online accounting data",
+    "description": "Typed QuickBooks Online accounting adapter with bounded transport and explicit uncertain-write outcomes.",
+    "docsUrl": "https://github.com/absolutejs/quickbooks"
+  },
+  "discovery": {
+    "intents": ["connect to QuickBooks Online accounting data"],
+    "keywords": ["integrations", "quickbooks"]
+  },
+  "integration": {
+    "mode": "code-first",
+    "description": "Import @absolutejs/quickbooks in application code."
+  },
+  "settings": {
+    "type": "object",
+    "properties": {}
+  },
+  "wiring": []
+}
