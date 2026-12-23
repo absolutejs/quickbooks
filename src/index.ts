@@ -1,3 +1,10 @@
+import {
+  quickBooksFailureKind,
+  recordQuickBooksProblem,
+  recordQuickBooksSuccess,
+  type QuickBooksFailureKind,
+} from "./healthLog";
+
 export type QuickBooksEnvironment = "sandbox" | "production";
 export type CatalogEntity = "Vendor" | "Account" | "Customer";
 export type CatalogRecord = {
@@ -52,11 +59,60 @@ export class QuickBooksError extends Error {
     readonly code: string,
     readonly outcome: "rejected" | "unknown",
     readonly httpStatus?: number,
+    options?: ErrorOptions,
   ) {
-    super(code);
+    super(code, options);
     this.name = "QuickBooksError";
   }
 }
+
+/* What a failure says about QuickBooks, for `@absolutejs/quickbooks/health`;
+ * undefined for a mistake in the caller's own input, which says nothing. */
+const RESPONSE_CODES = new Set([
+  "INVALID_RESPONSE",
+  "INVALID_BILL_RESPONSE",
+  "INVALID_BILL_STATE",
+  "INVALID_CATALOG_RESPONSE",
+  "INVALID_COMPANY_RESPONSE",
+  "INVALID_REFERENCE_RESPONSE",
+]);
+const failureKind = (error: unknown): QuickBooksFailureKind | undefined => {
+  if (!(error instanceof QuickBooksError)) return quickBooksFailureKind(error);
+  if (error.httpStatus !== undefined) {
+    const kind = quickBooksFailureKind(error);
+    return kind === "credentials" && error.httpStatus === 403
+      ? "permission"
+      : kind;
+  }
+  if (error.code === "TRANSPORT_FAILED")
+    return quickBooksFailureKind(error) === "timeout" ? "timeout" : "down";
+  if (RESPONSE_CODES.has(error.code)) return "protocol";
+  if (error.code === "CREDENTIAL_UNAVAILABLE") return "credentials";
+  return undefined;
+};
+
+/* Each operation records its outcome. An abort of the caller's own signal
+ * (always the last argument) isn't recorded. */
+const watch =
+  <Args extends unknown[], Result>(
+    operation: string,
+    run: (...args: Args) => Promise<Result>,
+  ) =>
+  async (...args: Args): Promise<Result> => {
+    try {
+      const result = await run(...args);
+      recordQuickBooksSuccess("api", operation);
+      return result;
+    } catch (error) {
+      const signal = args.at(-1);
+      const kind =
+        signal instanceof AbortSignal && signal.aborted
+          ? undefined
+          : failureKind(error);
+      if (kind) recordQuickBooksProblem("api", operation, kind);
+      throw error;
+    }
+  };
 const record = (v: unknown): Record<string, unknown> => {
   if (!v || typeof v !== "object" || Array.isArray(v))
     throw new Error("INVALID_RESPONSE");
@@ -162,10 +218,12 @@ export function createQuickBooksClient(options: {
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
-    } catch {
+    } catch (error) {
       throw new QuickBooksError(
         "TRANSPORT_FAILED",
         body === undefined ? "rejected" : "unknown",
+        undefined,
+        { cause: error },
       );
     }
     if (!response.ok) {
@@ -231,7 +289,7 @@ export function createQuickBooksClient(options: {
     }
   };
   return {
-    company: async (signal?: AbortSignal) => {
+    company: watch("company", async (signal?: AbortSignal) => {
       const data = await request(
         `companyinfo/${id(options.realmId)}`,
         {},
@@ -248,8 +306,10 @@ export function createQuickBooksClient(options: {
       } catch {
         throw new QuickBooksError("INVALID_COMPANY_RESPONSE", "rejected");
       }
-    },
-    catalog: async (entity: CatalogEntity, start = 1, signal?: AbortSignal) => {
+    }),
+    catalog: watch(
+      "catalog",
+      async (entity: CatalogEntity, start: number = 1, signal?: AbortSignal) => {
       if (
         !["Vendor", "Account", "Customer"].includes(entity) ||
         !Number.isSafeInteger(start) ||
@@ -286,8 +346,9 @@ export function createQuickBooksClient(options: {
       } catch {
         throw new QuickBooksError("INVALID_CATALOG_RESPONSE", "rejected");
       }
-    },
-    reference: async (
+      },
+    ),
+    reference: watch("reference", async (
       entity: CatalogEntity,
       referenceId: string,
       signal?: AbortSignal,
@@ -316,8 +377,8 @@ export function createQuickBooksClient(options: {
       } catch {
         throw new QuickBooksError("INVALID_REFERENCE_RESPONSE", "rejected");
       }
-    },
-    createBill: async (
+    }),
+    createBill: watch("createBill", async (
       input: BillInput,
       requestId: string,
       signal?: AbortSignal,
@@ -332,8 +393,8 @@ export function createQuickBooksClient(options: {
           signal,
         ),
       );
-    },
-    getBillState: async (
+    }),
+    getBillState: watch("getBillState", async (
       billId: string,
       signal?: AbortSignal,
     ): Promise<BillState> => {
@@ -379,8 +440,9 @@ export function createQuickBooksClient(options: {
       } catch {
         throw new QuickBooksError("INVALID_BILL_STATE", "rejected");
       }
-    },
-    getBill: async (billId: string, signal?: AbortSignal) =>
+    }),
+    getBill: watch("getBill", async (billId: string, signal?: AbortSignal) =>
       receipt(await request(`bill/${id(billId)}`, {}, undefined, signal)),
+    ),
   };
 }

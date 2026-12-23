@@ -1,6 +1,6 @@
 {
   "name": "@absolutejs/quickbooks",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Typed QuickBooks Online accounting adapter with bounded transport and explicit uncertain-write outcomes.",
   "type": "module",
   "license": "MIT",
@@ -23,7 +23,11 @@
       "import": "./manifest.mjs",
       "default": "./manifest.mjs"
     },
-    "./manifest.json": "./manifest.json"
+    "./manifest.json": "./manifest.json",
+    "./health": {
+      "types": "./dist/health.d.ts",
+      "import": "./dist/health.js"
+    }
   },
   "files": [
     "dist",
@@ -37,14 +41,23 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "bun test",
-    "build": "bun build src/index.ts --outdir dist --target=bun && tsc -p tsconfig.build.json",
+    "build": "bun build src/index.ts src/health.ts --outdir dist --external @absolutejs/health --target=bun && tsc -p tsconfig.build.json",
     "prepublishOnly": "bun run typecheck && bun test && bun run build"
   },
   "devDependencies": {
     "@types/bun": "1.4.2",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "@absolutejs/health": "0.7.0"
   },
   "absolutejs": {
     "manifestContract": 2
+  },
+  "peerDependencies": {
+    "@absolutejs/health": ">=0.6.0 <0.8.0"
+  },
+  "peerDependenciesMeta": {
+    "@absolutejs/health": {
+      "optional": true
+    }
   }
 }
